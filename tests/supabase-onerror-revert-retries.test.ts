@@ -22,6 +22,8 @@ function createRejectingClient() {
     const supabase = createClient('http://localhost:54321', 'anon-key', {
         auth: { persistSession: false, autoRefreshToken: false },
         global: { fetch },
+        // Node < 22 has no WebSocket and createClient requires one; realtime is unused here
+        realtime: { transport: class {} as any },
     });
     return { supabase, log };
 }
