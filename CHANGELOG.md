@@ -11,6 +11,7 @@
 - Explicit `await syncState(obs$).sync()` settles when the first fetch fails. ([#334](https://github.com/LegendApp/legend-state/issues/334))
 - Supabase replacement snapshots omit soft-deleted rows. ([#515](https://github.com/LegendApp/legend-state/issues/515))
 - Supabase writes stop retrying when the configured `onError` handler calls `revert()`.
+- JSON persistence removes deleted Map entries after reload and distinguishes numeric and string keys, `null`, and explicit `undefined`. Hydration still merges saved entries into initial defaults.
 
 ## 3.0.0-next.1
 

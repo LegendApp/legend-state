@@ -1,4 +1,6 @@
 import { createRequire } from 'node:module';
+import { ObservablePersistLocalStorageBase } from '../src/persist-plugins/local-storage';
+import { mockLocalStorage, promiseTimeout } from './testglobals';
 import type { Change } from '../src/observableInterfaces';
 import { observable } from '../src/observable';
 import { syncObservable } from '../src/sync/syncObservable';
@@ -109,4 +111,53 @@ for (const value of [null, false, 0, '']) {
         await when(status.isPersistLoaded);
         expect(state.get()).toStrictEqual(value);
     });
+}
+
+for (const adapter of ['LocalStorage', 'MMKV']) {
+    for (const key of [1, '1']) {
+        for (const identity of [true, false]) {
+            test(`${adapter} cold Map deletion (${typeof key}, identity=${identity})`, async () => {
+                const { options } = create();
+                const storage = mockLocalStorage();
+                const sibling = key === 1 ? '1' : 1;
+                async function reopen() {
+                    const plugin =
+                        adapter === 'MMKV'
+                            ? new ObservablePersistMMKV(options)
+                            : new ObservablePersistLocalStorageBase(storage);
+                    const map = observable(new Map<string | number, string | null | undefined>());
+                    const transform = identity ? { save: (v: unknown) => v, load: (v: unknown) => v } : undefined;
+                    await when(syncObservable(map, { persist: { name: 'rows', plugin, transform } }).isPersistLoaded);
+                    return map;
+                }
+                const first = await reopen();
+                first.set(
+                    new Map<string | number, string>([
+                        [key, 'remove'],
+                        [sibling, 'keep'],
+                        ['nil', 'old'],
+                        ['unset', 'old'],
+                    ]),
+                );
+                await promiseTimeout(0);
+                const second = await reopen();
+                expect(second.peek().get(key)).toBe('remove');
+                second.delete(key);
+                second.set(sibling, 'updated');
+                await promiseTimeout(0);
+                const third = await reopen();
+                expect(third.peek().has(key)).toBe(false);
+                expect(third.peek().get(sibling)).toBe('updated');
+                third.set('nil', null);
+                third.set('unset', undefined);
+                await promiseTimeout(0);
+                const saved = (await reopen()).peek();
+                expect(saved.has(key)).toBe(false);
+                expect(saved.get(sibling)).toBe('updated');
+                expect(saved.get('nil')).toBeNull();
+                expect(saved.has('unset')).toBe(true);
+                expect(saved.get('unset')).toBeUndefined();
+            });
+        }
+    }
 }

@@ -1,5 +1,4 @@
 import type { Change } from '@legendapp/state';
-import { setAtPath } from '@legendapp/state';
 import type { ObservablePersistPlugin, PersistMetadata, PersistOptions } from '@legendapp/state/sync';
 import * as mmkv from 'react-native-mmkv';
 import { MetadataSuffix, PersistJSONFormat } from '../persistFormat';
@@ -78,10 +77,7 @@ export class ObservablePersistMMKV implements ObservablePersistPlugin {
         if (!this.data[table]) {
             this.data[table] = {};
         }
-        for (let i = 0; i < changes.length; i++) {
-            const { path, valueAtPath, pathTypes } = changes[i];
-            this.data[table] = setAtPath(this.data[table], path as string[], pathTypes, valueAtPath);
-        }
+        this.data[table] = this.format.applyChanges(this.data[table], changes);
         this.save(table, config);
     }
     public setMetadata(table: string, metadata: PersistMetadata, config: PersistOptions) {

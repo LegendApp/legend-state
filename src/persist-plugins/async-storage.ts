@@ -1,5 +1,5 @@
 import type { Change } from '@legendapp/state';
-import { applyChanges, isArray } from '@legendapp/state';
+import { isArray } from '@legendapp/state';
 import type {
     ObservablePersistAsyncStoragePluginOptions,
     ObservablePersistPlugin,
@@ -77,7 +77,7 @@ export class ObservablePersistAsyncStorage implements ObservablePersistPlugin {
             this.data[table] = {};
         }
 
-        this.data[table] = applyChanges(this.data[table], changes);
+        this.data[table] = this.format.applyChanges(this.data[table], changes);
         return this.save(table);
     }
     public setMetadata(table: string, metadata: PersistMetadata) {

@@ -167,6 +167,7 @@ export async function transformSaveData(
     path: string[],
     pathTypes: TypeAtPath[],
     { transform }: { transform?: SyncTransform },
+    local = false,
 ): Promise<{ value: any; path: any }> {
     if (transform?.save) {
         const constructed = constructObjectWithPath(path, pathTypes, value);
@@ -174,7 +175,8 @@ export async function transformSaveData(
         value = saved;
         const outPath = [];
         for (let i = 0; i < path.length; i++) {
-            outPath[i] = Object.keys(value)[0];
+            const keys = Object.keys(value);
+            outPath[i] = local && keys[0] === String(path[i]) ? path[i] : keys[0];
             value = value[outPath[i]];
         }
         path = outPath;
@@ -354,13 +356,22 @@ let _queuedChanges: QueuedChange[] = [];
 const _queuedRemoteChanges: Map<SyncedOptions, QueuedChange[]> = new Map();
 const _queuedRemoteChangesTimeouts: Map<SyncedOptions, number> = new Map();
 
+// Joining path segments would coalesce Map keys 1 and "1" in the same batch.
+function changeKey(path: string[]) {
+    return path.some(
+        (key) => typeof key === 'number' || (typeof key === 'string' && (key.includes('/') || key.startsWith('['))),
+    )
+        ? JSON.stringify(path)
+        : path.join('/');
+}
+
 function mergeChanges(changes: PendingChange[]) {
     const changesByPath = new Map<string, PendingChange>();
     const changesOut: PendingChange[] = [];
     // TODO: This could be even more robust by going deeper into paths like the firebase plugin's _updatePendingSave
     for (let i = 0; i < changes.length; i++) {
         const change = changes[i];
-        const pathStr = change.path.join('/');
+        const pathStr = changeKey(change.path);
         const existing = changesByPath.get(pathStr);
         if (existing) {
             // If setting a value back to what it was, no need to save it
@@ -381,7 +392,7 @@ function mergeChanges(changes: PendingChange[]) {
         } else {
             let found = false;
             for (let u = 0; u < change.path.length; u++) {
-                const path = change.path.slice(0, u).join('/');
+                const path = changeKey(change.path.slice(0, u));
                 if (changesByPath.has(path)) {
                     const remaining = change.path.slice(u);
                     setAtPath(
@@ -582,6 +593,7 @@ async function prepChangeLocal(queuedChange: QueuedChange): Promise<PreppedChang
         const shouldSaveWholeValue =
             saveLocal &&
             localState.persistedRootType !== internal.getPathType(value) &&
+            changes.length > 0 &&
             changes.every((change) => change.path.length > 0);
         const changesToPersist: Change[] = shouldSaveWholeValue
             ? [{ path: [], pathTypes: [], prevAtPath: queuedChange.getPrevious(), valueAtPath: value }]
@@ -612,7 +624,7 @@ async function prepChangeLocal(queuedChange: QueuedChange): Promise<PreppedChang
                 // Check every prefix of the path, including the empty root path, so that a later change
                 // to the root (path []) also supersedes earlier changes to its children
                 for (let u = 0; u <= path.length; u++) {
-                    if (changesPaths.has(path.slice(0, u).join('/'))) {
+                    if (changesPaths.has(changeKey(path.slice(0, u)))) {
                         found = true;
                         break;
                     }
@@ -621,29 +633,35 @@ async function prepChangeLocal(queuedChange: QueuedChange): Promise<PreppedChang
 
             if (!found) {
                 const pathStr = path.join('/');
-                changesPaths.add(pathStr);
+                changesPaths.add(changeKey(path));
 
                 const { prevAtPath, valueAtPath, pathTypes } = changesToPersist[i];
                 // Capture intent in reservation order before a persistence transform can yield.
                 if (saveRemote && !shouldSaveWholeValue) recordPendingChange(queuedChange, changes[i]);
                 if (saveLocal) {
+                    const parent =
+                        valueAtPath === undefined && path.length ? getValueAtPath(value, path.slice(0, -1)) : undefined;
+                    const mapDelete = parent instanceof Map ? !parent.has(path[path.length - 1]) : undefined;
                     const promiseTransformLocal = transformSaveData(
                         valueAtPath,
                         path as string[],
                         pathTypes,
                         configLocal,
+                        true,
                     );
 
                     promisesTransform.push(
                         doInOrder(promiseTransformLocal, ({ value: valueTransformed, path: pathTransformed }) => {
                             // Prepare the local change with the transformed path/value
-                            changesLocal.push({
+                            const change: ChangeWithPathStr & { mapDelete?: boolean } = {
                                 path: pathTransformed,
                                 pathTypes,
                                 prevAtPath,
                                 valueAtPath: valueTransformed,
                                 pathStr: path === pathTransformed ? pathStr : pathTransformed.join('/'),
-                            });
+                            };
+                            if (mapDelete !== undefined && valueTransformed === undefined) change.mapDelete = mapDelete;
+                            changesLocal.push(change);
                         }),
                     );
                 }
@@ -3355,11 +3373,7 @@ async function loadPersistedLocal<T>(
         }
     }
 
-    // Get current value for init
-    const prevValue = getNodeValue(node) as object;
-
-    // Get the value from state
-    let value = persistPlugin.getTable(table, prevValue, config);
+    let value = persistPlugin.getTable(table, getNodeValue(node), config);
     localState.persistedRootType = internal.getPathType(value);
     const metadata = persistPlugin.getMetadata(table, config);
 

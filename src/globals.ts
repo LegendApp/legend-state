@@ -83,8 +83,16 @@ function legacyReviver(key: string, value: any) {
     return typeof value === 'string' && ISO8601.test(value) ? new Date(value) : reviver(key, value);
 }
 
-export function safeStringify(value: any) {
-    return value ? JSON.stringify(value, replacer) : value;
+function persistReplacer(this: any, key: string, value: any) {
+    if (isMap(value)) {
+        // A one-element entry restores as [key, undefined] in new Map, even with older readers.
+        return { __LSType: 'Map', value: Array.from(value, ([k, v]) => (v === undefined ? [k] : [k, v])) };
+    }
+    return replacer.call(this, key, value);
+}
+
+export function safeStringify(value: any, persist = false) {
+    return value ? JSON.stringify(value, persist ? persistReplacer : replacer) : value;
 }
 /**
  * Parse JSON from safeStringify. Tagged Map/Set/Date values are revived exactly and strings stay strings.

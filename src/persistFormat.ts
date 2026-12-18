@@ -1,4 +1,5 @@
-import { internal } from '@legendapp/state';
+import type { Change } from '@legendapp/state';
+import { applyChange, internal } from '@legendapp/state';
 
 const { safeParse, safeStringify } = internal;
 
@@ -16,6 +17,21 @@ const FormatMarker = new RegExp(`"${FormatKey}":${Format}[,}]`);
 export class PersistJSONFormat {
     private versioned = new Set<string>();
 
+    applyChanges(value: any, changes: (Change & { mapDelete?: boolean })[]) {
+        for (const change of changes) {
+            if (change.mapDelete !== undefined) {
+                const parent = internal.getValueAtPath(value, change.path.slice(0, -1));
+                if (parent instanceof Map) {
+                    const key = change.path[change.path.length - 1];
+                    if (change.mapDelete) parent.delete(key);
+                    else parent.set(key, undefined);
+                    continue;
+                }
+            }
+            value = applyChange(value, change);
+        }
+        return value;
+    }
     /** The data table that a stored key belongs to */
     table(key: string) {
         return key.endsWith(MetadataSuffix) ? key.slice(0, -MetadataSuffix.length) : key;
@@ -47,7 +63,7 @@ export class PersistJSONFormat {
             this.versioned.add(table);
             value = { ...value, [FormatKey]: Format };
         }
-        return safeStringify(value);
+        return safeStringify(value, true);
     }
     /** Forget the version when metadata is deleted, so the next save writes it again */
     delete(key: string) {

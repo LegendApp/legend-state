@@ -1,5 +1,4 @@
 import type { Change } from '@legendapp/state';
-import { applyChanges } from '@legendapp/state';
 import type { ObservablePersistPlugin, PersistMetadata } from '@legendapp/state/sync';
 import type { SQLiteStorage } from 'expo-sqlite/kv-store';
 import { MetadataSuffix, PersistJSONFormat } from '../persistFormat';
@@ -37,7 +36,7 @@ export class ObservablePersistSqlite implements ObservablePersistPlugin {
         if (!this.data[table]) {
             this.data[table] = {};
         }
-        this.data[table] = applyChanges(this.data[table], changes);
+        this.data[table] = this.format.applyChanges(this.data[table], changes);
         this.save(table);
     }
     public setMetadata(table: string, metadata: PersistMetadata) {

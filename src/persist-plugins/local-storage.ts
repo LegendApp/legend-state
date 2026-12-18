@@ -1,5 +1,4 @@
 import type { Change } from '@legendapp/state';
-import { applyChanges } from '@legendapp/state';
 import type { ObservablePersistPlugin, PersistMetadata } from '@legendapp/state/sync';
 import { MetadataSuffix, PersistJSONFormat } from '../persistFormat';
 
@@ -31,7 +30,7 @@ export class ObservablePersistLocalStorageBase implements ObservablePersistPlugi
         if (!this.data[table]) {
             this.data[table] = {};
         }
-        this.data[table] = applyChanges(this.data[table], changes);
+        this.data[table] = this.format.applyChanges(this.data[table], changes);
         this.save(table);
     }
     public setMetadata(table: string, metadata: PersistMetadata) {
