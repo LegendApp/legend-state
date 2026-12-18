@@ -175,7 +175,12 @@ export async function transformSaveData(
         value = saved;
         const outPath = [];
         for (let i = 0; i < path.length; i++) {
-            const keys = Object.keys(value);
+            const keys = local && (value === null || typeof value !== 'object') ? [] : Object.keys(value);
+            if (local && keys.length !== 1) {
+                throw new Error(
+                    '[legend-state] persist.transform.save must return a single path of the same depth for nested changes. Serialize individual fields or use a storage plugin to serialize the entire value.',
+                );
+            }
             outPath[i] = local && keys[0] === String(path[i]) ? path[i] : keys[0];
             value = value[outPath[i]];
         }

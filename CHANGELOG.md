@@ -3,6 +3,7 @@
 ### Migration
 
 - Remove the prerelease `warnOnDateStrings` option from `configureLegendState`. ISO strings stay strings and legacy tables still upgrade on save.
+- Nested persistence transforms must return a single path of the same depth. Invalid results now report a save error and leave the stored value intact.
 
 ### Fixes
 

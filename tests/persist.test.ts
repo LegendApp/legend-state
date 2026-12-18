@@ -2304,3 +2304,103 @@ describe('acting like query', () => {
         expect(profile$.state.isLoaded.get()).toEqual(true);
     });
 });
+
+describe('local save transforms', () => {
+    for (const invalid of ['x', 'serialized', null, {}, { row: 'x' }, { row: { x: 1, y: 2 } }]) {
+        test(`rejects malformed nested result ${JSON.stringify(invalid)} and recovers`, async () => {
+            const name = getPersistName();
+            const initial = JSON.stringify({ row: { d: 0 }, keep: true });
+            localStorage.setItem(name, initial);
+            const obs = observable({ row: { d: 0 }, keep: false });
+            const errors: Error[] = [];
+            const inputs: unknown[] = [];
+            const state = syncObservable(obs, {
+                persist: {
+                    name,
+                    plugin: new ObservablePersistLocalStorage(),
+                    transform: {
+                        save: async (value) => {
+                            inputs.push(value);
+                            return value.row.d === 1 ? invalid : value;
+                        },
+                    },
+                },
+                onError: (error) => errors.push(error),
+            });
+            await when(state.isPersistLoaded);
+            obs.row.d.set(1);
+            await promiseTimeout(0);
+            expect(errors).toHaveLength(1);
+            expect(errors[0].message).toContain('single path');
+            expect(state.error.peek()).toBe(errors[0]);
+            expect(localStorage.getItem(name)).toBe(initial);
+
+            obs.row.d.set(2);
+            await promiseTimeout(0);
+            expect(inputs).toEqual([{ row: { d: 1 } }, { row: { d: 2 } }]);
+            expect(JSON.parse(localStorage.getItem(name)!)).toEqual({ row: { d: 2 }, keep: true });
+        });
+    }
+    test('an invalid nested save cannot erase an earlier async root save', async () => {
+        const name = getPersistName();
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        const obs = observable({ d: 0, keep: true });
+        const state = syncObservable(obs, {
+            persist: {
+                name,
+                plugin: new ObservablePersistLocalStorage(),
+                transform: {
+                    save: async (value) => {
+                        const encoded = JSON.stringify(value);
+                        if (value.d === 1) await held;
+                        return encoded;
+                    },
+                },
+            },
+        });
+        await when(state.isPersistLoaded);
+        obs.set({ d: 1, keep: true });
+        await promiseTimeout(0);
+        obs.d.set(2);
+        await promiseTimeout(0);
+        release();
+        await promiseTimeout(0);
+        expect(state.error.peek()?.message).toContain('persist.transform.save');
+        expect(JSON.parse(localStorage.getItem(name)!)).toBe(JSON.stringify({ d: 1, keep: true }));
+    });
+    test('invalid patches leave the table intact and subsequent renamed patches still apply', async () => {
+        const name = getPersistName();
+        const initial = JSON.stringify({ saved: 1, keep: true });
+        localStorage.setItem(name, initial);
+        const errors: Error[] = [];
+        const obs = observable({ d: 0, keep: false });
+        const inputs: unknown[] = [];
+        const state = syncObservable(obs, {
+            persist: {
+                name,
+                plugin: new ObservablePersistLocalStorage(),
+                transform: {
+                    load: ({ saved, keep }) => ({ d: saved, keep }),
+                    save: (v) => {
+                        inputs.push(v);
+                        return v.d === 2 ? JSON.stringify(v) : { saved: v.d };
+                    },
+                },
+            },
+            onError: (error) => errors.push(error),
+        });
+        await when(state.isPersistLoaded);
+        obs.d.set(2);
+        await promiseTimeout(0);
+        expect(errors[0].message).toContain('single path');
+        expect(state.error.peek()).toBe(errors[0]);
+        expect(localStorage.getItem(name)).toBe(initial);
+        obs.d.set(3);
+        await promiseTimeout(0);
+        expect(inputs).toEqual([{ d: 2 }, { d: 3 }]);
+        expect(JSON.parse(localStorage.getItem(name)!)).toEqual({ saved: 3, keep: true });
+    });
+});
