@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import type { Change } from '../src/observableInterfaces';
 import { observable } from '../src/observable';
 import { syncObservable } from '../src/sync/syncObservable';
@@ -35,10 +36,9 @@ jest.mock('react-native-mmkv', () => {
         ? { MMKV: LegacyStorage }
         : { createMMKV: (config: { id: string }) => new ModernStorage(config) };
 });
-let ObservablePersistMMKV: typeof import('../src/persist-plugins/mmkv').ObservablePersistMMKV;
-beforeAll(async () => {
-    ({ ObservablePersistMMKV } = await import('../src/persist-plugins/mmkv'));
-});
+// Load after registering the native mock. Bun evaluates static imports first.
+const { ObservablePersistMMKV }: typeof import('../src/persist-plugins/mmkv') =
+    createRequire(__filename)('../src/persist-plugins/mmkv');
 let id = 0;
 const config = {};
 function create() {
