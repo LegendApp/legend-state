@@ -1,3 +1,17 @@
+## Unreleased
+
+### Migration
+
+- Remove the prerelease `warnOnDateStrings` option from `configureLegendState`. ISO strings stay strings and legacy tables still upgrade on save.
+
+### Fixes
+
+- Deleting an item from an observable record removes it from linked derived arrays, including sorted and memoized lists. ([#424](https://github.com/LegendApp/legend-state/issues/424))
+- Linked observables evaluate a function passed as `initial` once on activation, so its value is available while the first fetch is pending.
+- Explicit `await syncState(obs$).sync()` settles when the first fetch fails. ([#334](https://github.com/LegendApp/legend-state/issues/334))
+- Supabase replacement snapshots omit soft-deleted rows. ([#515](https://github.com/LegendApp/legend-state/issues/515))
+- Supabase writes stop retrying when the configured `onError` handler calls `revert()`.
+
 ## 3.0.0-next.1
 
 ### Breaking changes

@@ -10,18 +10,6 @@ import { ObservablePersistLocalStorage, getPersistName, localStorage, promiseTim
 const iso = '2024-01-02T03:04:05.678Z';
 const iso2 = '2025-06-07T08:09:10.111Z';
 
-function captureWarnings(fn: () => void) {
-    const warn = console.warn;
-    const messages: string[] = [];
-    console.warn = (...args: any[]) => messages.push(args.join(' '));
-    try {
-        fn();
-    } finally {
-        console.warn = warn;
-    }
-    return messages;
-}
-
 class FailingStorage {
     map = new Map<string, string>();
     failKey: string | undefined;
@@ -111,20 +99,6 @@ describe('Date preservation (#613/#649)', () => {
             expect(clone({ a: 'revive-me', b: iso })).toEqual({ a: new Date(iso), b: iso });
         } finally {
             globalState.reviver = undefined;
-        }
-    });
-    test('warns once per path where ISO strings used to become Dates, and can be silenced', () => {
-        const first = captureWarnings(() => clone({ warnPathA: iso, list: [{ at: iso }] }));
-        expect(first.length).toBe(2);
-        expect(first[0]).toContain('"warnPathA"');
-        expect(first[1]).toContain('"list.0.at"');
-        expect(captureWarnings(() => clone({ warnPathA: iso2 }))).toEqual([]);
-
-        configureLegendState({ warnOnDateStrings: false });
-        try {
-            expect(captureWarnings(() => clone({ warnPathB: iso }))).toEqual([]);
-        } finally {
-            globalState.warnOnDateStrings = undefined;
         }
     });
     test('localStorage persistence round-trips strings and Dates exactly', async () => {
@@ -236,11 +210,6 @@ describe('Date preservation (#613/#649)', () => {
         await plugin.initialize({});
         await plugin.setMetadata('upgrade', { lastSync: 1 }).catch(() => {});
         expect(store.has('upgrade__m')).toBe(false);
-    });
-    test('warns once per field rather than once per row', () => {
-        const rows: Record<string, any> = {};
-        for (let i = 0; i < 300; i++) rows['id' + i] = { id: 'id' + i, perRowField: iso };
-        expect(captureWarnings(() => clone(rows)).length).toBe(1);
     });
     test('extended-year Dates round-trip as Dates', () => {
         const date = new Date('+010000-01-01T00:00:00.000Z');
