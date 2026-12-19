@@ -2,6 +2,7 @@ import { observable } from '../src/observable';
 import { observablePersistAsyncStorage } from '../src/persist-plugins/async-storage';
 import { syncObservable } from '../src/sync/syncObservable';
 import { synced } from '../src/sync/synced';
+import { syncState } from '../src/syncState';
 import { ObservablePersistLocalStorage, getPersistName, promiseTimeout } from './testglobals';
 
 function createAsyncStorage(entries: [string, string][] = []) {
@@ -54,5 +55,45 @@ describe('AsyncStorage empty tables (#416)', () => {
         await promiseTimeout(1);
 
         expect(obs$.get()).toEqual({ a: '1' });
+    });
+});
+
+describe('AsyncStorage resetPersistence', () => {
+    test('deleteTable and deleteMetadata clear the in-memory copy', async () => {
+        const { AsyncStorage, store } = createAsyncStorage([
+            ['table', '{"a":"1"}'],
+            ['table__m', '{"lastSync":5}'],
+        ]);
+        const plugin = observablePersistAsyncStorage({ AsyncStorage, preload: ['table'] });
+        await plugin.initialize({});
+        expect(plugin.getTable('table', {})).toEqual({ a: '1' });
+
+        await plugin.deleteTable('table');
+        await plugin.deleteMetadata('table');
+
+        expect(store.size).toBe(0);
+        expect(plugin.getTable('table', {})).toEqual({});
+        expect(plugin.getMetadata('table')).toEqual({});
+    });
+
+    test('saving after resetPersistence does not write the deleted data back', async () => {
+        const name = getPersistName();
+        const { AsyncStorage, store } = createAsyncStorage();
+        const obs$ = observable<Record<string, string>>();
+        syncObservable(
+            obs$,
+            synced({ persist: { name, plugin: observablePersistAsyncStorage({ AsyncStorage }), retrySync: true } }),
+        );
+        await promiseTimeout(1);
+        obs$.a.set('old');
+        await promiseTimeout(5);
+        expect(JSON.parse(store.get(name)!)).toEqual({ a: 'old' });
+
+        await syncState(obs$).resetPersistence();
+        expect(store.has(name)).toBe(false);
+
+        obs$.b.set('new');
+        await promiseTimeout(5);
+        expect(JSON.parse(store.get(name)!)).toEqual({ b: 'new' });
     });
 });

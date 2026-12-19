@@ -84,6 +84,7 @@ export class ObservablePersistAsyncStorage implements ObservablePersistPlugin {
         return this.setValue(table + MetadataSuffix, metadata);
     }
     public async deleteTable(table: string) {
+        delete this.data[table];
         this.format.delete(table);
         return AsyncStorage.removeItem(table);
     }
