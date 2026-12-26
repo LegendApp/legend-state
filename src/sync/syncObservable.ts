@@ -373,6 +373,7 @@ function changeKey(path: string[]) {
 function mergeChanges(changes: PendingChange[]) {
     const changesByPath = new Map<string, PendingChange>();
     const changesOut: PendingChange[] = [];
+    const copied = new Set<PendingChange>();
     // TODO: This could be even more robust by going deeper into paths like the firebase plugin's _updatePendingSave
     for (let i = 0; i < changes.length; i++) {
         const change = changes[i];
@@ -388,6 +389,7 @@ function mergeChanges(changes: PendingChange[]) {
                 changesByPath.delete(pathStr);
             } else {
                 existing.valueAtPath = change.valueAtPath;
+                copied.delete(existing);
                 existing.pathTypes = change.pathTypes;
                 if (change.k || existing.k) {
                     existing.k = change.k;
@@ -398,14 +400,16 @@ function mergeChanges(changes: PendingChange[]) {
             let found = false;
             for (let u = 0; u < change.path.length; u++) {
                 const path = changeKey(change.path.slice(0, u));
-                if (changesByPath.has(path)) {
+                const parent = changesByPath.get(path);
+                if (parent) {
+                    // The queued value may be the live object in the observable, so copy it before writing
+                    // into it. Otherwise this older child value would overwrite a newer set of that object.
+                    if (!copied.has(parent)) {
+                        parent.valueAtPath = clonePendingValue(parent.valueAtPath);
+                        copied.add(parent);
+                    }
                     const remaining = change.path.slice(u);
-                    setAtPath(
-                        changesByPath.get(path)!.valueAtPath,
-                        remaining,
-                        change.pathTypes.slice(u),
-                        change.valueAtPath,
-                    );
+                    setAtPath(parent.valueAtPath, remaining, change.pathTypes.slice(u), change.valueAtPath);
                     found = true;
                     break;
                 }
