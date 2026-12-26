@@ -279,6 +279,39 @@ describe('Persist local localStorage', () => {
 
         expect(obs2.get()).toEqual({ a: 1, b: 1 });
     });
+    test('Parent set after a child set is kept when the root was set in the same batch', async () => {
+        const persistName = getPersistName();
+        const obs = observable({ theme: { color: 'red' } });
+
+        syncObservable(
+            obs,
+            mySynced({
+                persist: { name: persistName },
+            }),
+        );
+
+        obs.set({ theme: { color: 'green' } });
+        obs.theme.color.set('blue');
+        obs.theme.set({ color: 'white' });
+
+        expect(obs.get()).toEqual({ theme: { color: 'white' } });
+
+        await promiseTimeout(0);
+
+        // Merging the child change into the root change should not overwrite the newer parent value
+        expect(localStorage.getItem(persistName)).toBe('{"theme":{"color":"white"}}');
+        expect(obs.get()).toEqual({ theme: { color: 'white' } });
+
+        const obs2 = observable({});
+        syncObservable(
+            obs2,
+            mySynced({
+                persist: { name: persistName },
+            }),
+        );
+
+        expect(obs2.get()).toEqual({ theme: { color: 'white' } });
+    });
 });
 
 describe('Persist primitives', () => {
