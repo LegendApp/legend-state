@@ -234,6 +234,61 @@ describe('babel tests', () => {
                         </Memo>
                     );`,
             },
+            'handles Memo with text before the other children': {
+                code: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = <Memo>Count: {state$.count.get()}</Memo>;
+                `,
+                output: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = <Memo>{() => <>Count: {state$.count.get()}</>}</Memo>;
+                `,
+            },
+            'handles Memo with a variable before the other children': {
+                code: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = <Memo>{label}<b>{state$.count.get()}</b></Memo>;
+                `,
+                output: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = (
+                        <Memo>
+                            {() => (
+                                <>
+                                    {label}
+                                    <b>{state$.count.get()}</b>
+                                </>
+                            )}
+                        </Memo>
+                    );`,
+            },
+            'keeps the space between two children': {
+                code: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = <Memo>{label} {state$.count.get()}</Memo>;
+                `,
+                output: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = (
+                        <Memo>
+                            {() => (
+                                <>
+                                    {label} {state$.count.get()}
+                                </>
+                            )}
+                        </Memo>
+                    );`,
+            },
+            'handles Memo with a fragment child': {
+                code: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = <Memo><>{state$.count.get()}</></Memo>;
+                `,
+                output: `
+                    import { Memo } from '@legendapp/state/react';
+                    const Test = <Memo>{() => <>{state$.count.get()}</>}</Memo>;
+                `,
+            },
             'handles Show': {
                 code: `
                     import { Show } from '@legendapp/state/react';
