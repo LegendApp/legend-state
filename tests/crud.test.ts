@@ -9623,3 +9623,55 @@ test('#666: a failed GET releases its confirmations before a future authoritativ
     expect(obs.peek()).toEqual({});
     expect(state.getPendingChanges()).toEqual({});
 });
+
+describe('a GET read before an update was saved keeps the saved row (#686)', () => {
+    for (const as of ['object', 'Map', 'array'] as const) {
+        for (const withUpdatedAt of [true, false]) {
+            for (const refresh of ['sync', 'last-sync', 'resetLastSync'] as const) {
+                test(`${as} updatedAt=${withUpdatedAt} ${refresh}: an older list answer does not restore the old row`, async () => {
+                    const answers: (() => void)[] = [];
+                    const server: any = { id: 't1', text: 'old name', ...(withUpdatedAt && { updatedAt: 1000 }) };
+                    const obs: any = observable(
+                        syncedCrud<any, any, any>({
+                            as,
+                            fieldUpdatedAt: withUpdatedAt ? 'updatedAt' : undefined,
+                            changesSince: refresh === 'last-sync' ? 'last-sync' : undefined,
+                            list: () => {
+                                const rows = [{ ...server }];
+                                return new Promise<any[]>((resolve) => answers.push(() => resolve(rows)));
+                            },
+                            update: async (changes) =>
+                                Object.assign(server, changes, withUpdatedAt ? { updatedAt: 2000 } : {}),
+                        }),
+                    );
+                    const current = () =>
+                        as === 'array' ? obs.peek()[0] : as === 'Map' ? obs.peek().get('t1') : obs.peek().t1;
+                    const state = syncState(obs);
+                    obs.get();
+                    await releaseTick();
+                    answers[0]();
+                    await when(state.isLoaded);
+
+                    state.sync(refresh === 'resetLastSync' ? { resetLastSync: true } : undefined);
+                    await releaseTick();
+                    const item = as === 'array' ? obs[0] : as === 'Map' ? obs.get('t1') : obs.t1;
+                    item.text.set('new name');
+                    await releaseTick();
+                    expect(current()).toEqual(server);
+
+                    answers[1]();
+                    await releaseTick();
+                    expect(current()).toEqual({ ...server, text: 'new name' });
+                    expect(state.getPendingChanges()).toEqual({});
+
+                    // A list requested after the save is still authoritative.
+                    server.text = 'changed on server';
+                    state.sync();
+                    answers[2]();
+                    await releaseTick();
+                    expect(current()).toEqual({ ...server, text: 'changed on server' });
+                });
+            }
+        }
+    }
+});

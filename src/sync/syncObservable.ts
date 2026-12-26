@@ -106,6 +106,7 @@ interface LocalState {
 
 interface GetRequest {
     confirmed?: Set<string | number>;
+    updated?: Set<string | number>;
     onSettled?: () => void;
 }
 
@@ -2659,15 +2660,57 @@ type CrudSetParams = SyncedSetParams<any> & {
     [symbolCrudEpoch]: number | undefined;
 };
 
-// Capture this save owner's epoch only for actual CRUD creates.
-export function captureCrudCreate(params: SyncedSetParams<any>) {
+// Capture this save owner's epoch only for actual CRUD creates and updates.
+export function captureCrudSave(params: SyncedSetParams<any>) {
     const localState = (params as CrudSetParams)[symbolCrudState];
     const epoch = (params as CrudSetParams)[symbolCrudEpoch];
-    return (id: string | number) => {
+    return (id: string | number, isCreate: boolean) => {
         if (localState.resetEpoch === epoch && localState.getRequests?.size) {
-            for (const request of localState.getRequests) (request.confirmed ||= new Set()).add(id);
+            for (const request of localState.getRequests) {
+                (isCreate ? (request.confirmed ||= new Set()) : (request.updated ||= new Set())).add(id);
+            }
         }
     };
+}
+
+// A GET that was in flight when an update was saved has the row from before that save.
+function keepUpdatedRows(value: any, current: any, updated: Set<string | number>, node: NodeInfo, fieldId?: string) {
+    if (isArray(value) && isArray(current)) {
+        const idKey = fieldId || findIDKey(current[0], node);
+        if (!idKey) return value;
+        const getId = isFunction(idKey) ? idKey : (row: any) => row?.[idKey];
+        const saved = new Map(current.filter((row: any) => updated.has(getId(row))).map((row) => [getId(row), row]));
+        return saved.size ? value.map((row: any) => (saved.has(getId(row)) ? saved.get(getId(row)) : row)) : value;
+    }
+    if (value instanceof Map && current instanceof Map) {
+        let out = value;
+        for (const key of updated) {
+            if (value.has(key) && current.has(key)) {
+                if (out === value) out = new Map(value);
+                out.set(key, current.get(key));
+            }
+        }
+        return out;
+    }
+    if (getPendingRecordPrototype(value) !== undefined && getPendingRecordPrototype(current) !== undefined) {
+        let out = value;
+        for (const key of updated) {
+            if (
+                Object.prototype.hasOwnProperty.call(value, key) &&
+                Object.prototype.hasOwnProperty.call(current, key)
+            ) {
+                if (out === value) out = Object.setPrototypeOf({ ...value }, Object.getPrototypeOf(value));
+                Object.defineProperty(out, key, {
+                    value: current[key],
+                    enumerable: true,
+                    configurable: true,
+                    writable: true,
+                });
+            }
+        }
+        return out;
+    }
+    return value;
 }
 
 function restoreConfirmedRows(
@@ -3615,7 +3658,7 @@ export function syncObservable<T>(
     const resetPendingState = () => {
         localState.pendingChanges = {};
         localState.pendingClears = undefined;
-        for (const request of localState.getRequests || []) request.confirmed = undefined;
+        for (const request of localState.getRequests || []) request.confirmed = request.updated = undefined;
         // Reset starts a new generation only when older sets are still in flight
         // This lets later set completions detect that pending was cleared and avoid resurrecting it
         // Only start tracking pending clears when there are in-flight sets
@@ -4102,6 +4145,15 @@ export function syncObservable<T>(
                                     syncOptions.fieldId,
                                 );
                             }
+                            if (request?.updated?.size) {
+                                value = keepUpdatedRows(
+                                    value,
+                                    currentValue,
+                                    request.updated,
+                                    node,
+                                    syncOptions.fieldId,
+                                );
+                            }
 
                             onChangeRemote(() => {
                                 if (isPlainObject(value)) {
@@ -4330,7 +4382,8 @@ export function syncObservable<T>(
                             });
                         },
                         resetCache: () => {
-                            for (const request of localState.getRequests || []) request.confirmed = undefined;
+                            for (const request of localState.getRequests || [])
+                                request.confirmed = request.updated = undefined;
                             modeBeforeReset = getParams.mode;
                             getParams.mode = 'set';
                             return syncStateValue.resetPersistence?.();
@@ -4363,7 +4416,7 @@ export function syncObservable<T>(
                             if (!settled) {
                                 settled = true;
                                 localState.getRequests?.delete(request);
-                                request.confirmed = undefined;
+                                request.confirmed = request.updated = undefined;
                                 request.onSettled?.();
                                 if (localState.resetEpoch !== getEpoch) return;
                                 syncState$.numPendingGets.set((v) => v! - 1);
