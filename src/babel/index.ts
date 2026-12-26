@@ -49,20 +49,20 @@ export default function () {
                         const children = removeEmptyText(path.node.children);
                         if (children.length === 0) return;
 
-                        if (
-                            children[0].type === 'JSXElement' ||
-                            (children[0].type === 'JSXExpressionContainer' &&
-                                children[0].expression.type !== 'ArrowFunctionExpression' &&
-                                children[0].expression.type !== 'FunctionExpression' &&
-                                children[0].expression.type !== 'MemberExpression' &&
-                                children[0].expression.type !== 'Identifier')
-                        ) {
+                        if (shouldWrapChildren(children)) {
                             const attrs = openingElement.attributes;
                             path.replaceWith(
                                 jsxElement(
                                     jsxOpeningElement(jsxIdentifier(name), attrs),
                                     jsxClosingElement(jsxIdentifier(name)),
-                                    [jsxExpressionContainer(arrowFunctionExpression([], maybeWrapFragment(children)))],
+                                    [
+                                        jsxExpressionContainer(
+                                            arrowFunctionExpression(
+                                                [],
+                                                maybeWrapFragment(children, path.node.children),
+                                            ),
+                                        ),
+                                    ],
                                 ),
                             );
                         }
@@ -83,10 +83,25 @@ function isLegendImport(path: any, state: { legendImports: WeakMap<object, boole
     return isLegend;
 }
 
-function maybeWrapFragment(children: any[]) {
-    if (children.length === 1 && children[0].type == 'JSXElement') return children[0];
-    if (children.length === 1 && children[0].type == 'JSXExpressionContainer') return children[0].expression;
-    return jsxFragment(jsxOpeningFragment(), jsxClosingFragment(), children);
+function shouldWrapChildren(children: any[]) {
+    const [child] = children;
+    if (child.type === 'JSXExpressionContainer') {
+        const { type } = child.expression;
+        if (type === 'ArrowFunctionExpression' || type === 'FunctionExpression') return false;
+        // A lone reference may already be an observable or a function, so it is passed through as is
+        if (children.length === 1 && (type === 'MemberExpression' || type === 'Identifier')) return false;
+        return true;
+    }
+    return children.length > 1 || child.type === 'JSXElement' || child.type === 'JSXFragment';
+}
+
+function maybeWrapFragment(children: any[], allChildren: any[]) {
+    if (children.length === 1) {
+        const [child] = children;
+        return child.type === 'JSXExpressionContainer' ? child.expression : child;
+    }
+    // Keep the original children so that a space between two of them is not lost
+    return jsxFragment(jsxOpeningFragment(), jsxClosingFragment(), allChildren);
 }
 
 function removeEmptyText(nodes: any[]) {
