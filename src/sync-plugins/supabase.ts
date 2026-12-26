@@ -1,4 +1,13 @@
-import { Observable, computeSelector, isFunction, isObject, observable, symbolDelete } from '@legendapp/state';
+import {
+    Observable,
+    computeSelector,
+    isFunction,
+    isMap,
+    isObject,
+    isString,
+    observable,
+    symbolDelete,
+} from '@legendapp/state';
 import {
     SyncTransform,
     SyncedErrorParams,
@@ -232,6 +241,32 @@ function handleSupabaseError(
     if (!reverted) throw reason;
 }
 
+// lastSync is in milliseconds but Postgres timestamps have microseconds, so filtering by lastSync would fetch the newest
+// rows again on every sync. The rows from the last sync still have the full timestamp, so use the latest one of those.
+function getLastSyncTimestamp(value: any, fieldUpdatedAt: string, lastSync: number): string {
+    let latest = new Date(lastSync).toISOString();
+    if (value) {
+        const getFraction = (timestamp: string) => (/\.(\d+)/.exec(timestamp)?.[1] || '').padEnd(6, '0');
+        // With as: 'value' the value is the row itself
+        const rows = isString(value[fieldUpdatedAt])
+            ? [value]
+            : isMap(value)
+              ? Array.from(value.values())
+              : Object.values(value);
+        for (const row of rows as any[]) {
+            const timestamp = row?.[fieldUpdatedAt];
+            if (
+                isString(timestamp) &&
+                +new Date(timestamp) === lastSync &&
+                getFraction(timestamp) > getFraction(latest)
+            ) {
+                latest = timestamp;
+            }
+        }
+    }
+    return latest;
+}
+
 export function syncedSupabase<
     Client extends SupabaseClient<any, any>,
     Collection extends SupabaseCollectionOf<Client, SchemaName> & string,
@@ -321,8 +356,10 @@ export function syncedSupabase<
 
                       // in last-sync mode, filter for rows updated more recently than the last sync
                       if (changesSince === 'last-sync' && lastSync) {
-                          const date = new Date(lastSync).toISOString();
-                          select = select.gt(fieldUpdatedAt!, date);
+                          select = select.gt(
+                              fieldUpdatedAt!,
+                              getLastSyncTimestamp(params.value, fieldUpdatedAt!, lastSync),
+                          );
                       }
                       // filter with filter parameter
                       if (filter) {
